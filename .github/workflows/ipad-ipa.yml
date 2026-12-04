@@ -1,0 +1,31 @@
+# Builds the unsigned iPad .ipa on a GitHub-hosted Mac.
+# Every push (or Actions > Build iPad IPA > Run workflow) makes it; download it from the run's Artifacts section.
+name: Build iPad IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Make the Xcode project and install VLCKit
+        run: |
+          xcodegen generate
+          pod install --repo-update
+
+      - name: Build the .ipa
+        run: ./make-ipa.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PRX-RelayTV-iPad
+          path: build/*.ipa
+          if-no-files-found: error

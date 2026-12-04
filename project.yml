@@ -1,0 +1,87 @@
+# XcodeGen project description. ./setup.sh turns it into PRXRelayTV.xcodeproj and installs VLCKit with CocoaPods.
+# Two apps share Sources/Shared: PRXRelayTV (Apple TV) and PRXRelayPad (iPad).
+name: PRXRelayTV
+options:
+  bundleIdPrefix: app.relaytv
+  deploymentTarget:
+    tvOS: "17.0"
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
+    SWIFT_VERSION: "5.0"
+    # CocoaPods' script phases need this off with Xcode 15 and newer.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    CODE_SIGN_STYLE: Automatic
+    # Put your Apple team ID here, or pick the team in Xcode (Signing & Capabilities).
+    DEVELOPMENT_TEAM: ""
+targets:
+  PRXRelayTV:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Sources/Shared
+      - path: Sources/TV
+      - path: Resources/Shared.xcassets
+      - path: Resources/TV.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.relaytv.appletv
+        PRODUCT_NAME: PRX RelayTV
+        PRODUCT_MODULE_NAME: RelayTV
+        INFOPLIST_FILE: Resources/TV-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+  PRXRelayPad:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/Shared
+      - path: Sources/iPad
+      - path: Resources/Shared.xcassets
+      - path: Resources/iPad.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.relaytv.ipad
+        PRODUCT_NAME: PRX RelayTV
+        PRODUCT_MODULE_NAME: RelayPad
+        INFOPLIST_FILE: Resources/iPad-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        # iPad only.
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+  PRXRelayTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: PRXRelayTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.relaytv.appletv.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/PRX RelayTV.app/PRX RelayTV"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+schemes:
+  PRXRelayTV:
+    build:
+      targets:
+        PRXRelayTV: all
+        PRXRelayTVTests: [test]
+    test:
+      targets:
+        - PRXRelayTVTests
+  PRXRelayPad:
+    build:
+      targets:
+        PRXRelayPad: all
+    run:
+      config: Debug
+    archive:
+      config: Release
