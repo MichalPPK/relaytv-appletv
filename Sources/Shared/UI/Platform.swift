@@ -14,7 +14,7 @@ import SwiftUI
     #endif
 }
 
-enum Device {
+@MainActor enum Device {
     static var isPhone: Bool {
         #if os(iOS)
         return UIDevice.current.userInterfaceIdiom == .phone
@@ -43,7 +43,7 @@ enum Device {
 }
 
 /** Sizes that differ between a TV across the room and a screen in the hand. */
-enum Metrics {
+@MainActor enum Metrics {
     static let detailPoster = Device.isTV ? CGSize(width: 400, height: 600) : (Device.isPhone ? CGSize(width: 150, height: 225) : CGSize(width: 220, height: 330))
     static let showPoster = Device.isTV ? CGSize(width: 320, height: 480) : (Device.isPhone ? CGSize(width: 120, height: 180) : CGSize(width: 200, height: 300))
     static let sheetPadding: CGFloat = Device.isTV ? 80 : (Device.isPhone ? 20 : 28)

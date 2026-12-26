@@ -26,7 +26,7 @@ import SwiftUI
     }
 
     private let limit = Device.isPhone ? 2 : 4
-    private let addId = UUID()
+    private static let addId = UUID()
 
     init(request: PlayRequest) {
         let first = request.zapList.prefix(Device.isPhone ? 2 : 4).map { Tile(channel: $0) }
@@ -95,7 +95,7 @@ import SwiftUI
         }
         .onAppear {
             KeepAwake.shared.begin()
-            focused = tiles.first?.id ?? addId
+            focused = tiles.first?.id ?? Self.addId
             if tiles.isEmpty { picking = Picking(replacing: nil) }
         }
         .onDisappear { KeepAwake.shared.end() }
@@ -139,7 +139,7 @@ import SwiftUI
             AddLabel()
         }
         .buttonStyle(BareButtonStyle())
-        .focused($focused, equals: addId)
+        .focused($focused, equals: Self.addId)
     }
 
     private struct AddLabel: View {
