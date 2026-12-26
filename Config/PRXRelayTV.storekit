@@ -1,0 +1,51 @@
+{
+  "identifier" : "7B1C52A4",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "1.99",
+      "familyShareable" : false,
+      "internalID" : "6A100001",
+      "localizations" : [
+        { "description" : "A small thank you", "displayName" : "Coffee tip", "locale" : "en_US" }
+      ],
+      "productID" : "win.pawel.relaytv.tip.small",
+      "referenceName" : "Tip small",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6A100002",
+      "localizations" : [
+        { "description" : "Helps with upkeep", "displayName" : "Popcorn tip", "locale" : "en_US" }
+      ],
+      "productID" : "win.pawel.relaytv.tip.medium",
+      "referenceName" : "Tip medium",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "6A100003",
+      "localizations" : [
+        { "description" : "A big thank you", "displayName" : "Movie night tip", "locale" : "en_US" }
+      ],
+      "productID" : "win.pawel.relaytv.tip.large",
+      "referenceName" : "Tip large",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

@@ -8,12 +8,12 @@ import SwiftUI
 
     private var browser: VodBrowser { shows ? model.shows : model.movies }
     private var current: Source? {
-        model.xtreamSources.first { $0.id == browser.sourceId } ?? model.xtreamSources.first
+        model.vodSources.first { $0.id == browser.sourceId } ?? model.vodSources.first
     }
 
     var body: some View {
         Group {
-            if model.xtreamSources.isEmpty {
+            if model.vodSources.isEmpty {
                 EmptyNote(title: shows ? "No shows" : "No movies",
                           detail: "Movies and shows come from Xtream logins. Channels from M3U playlists are all under Live TV.")
             } else {
@@ -37,9 +37,9 @@ import SwiftUI
 
     private var sidebar: some View {
         List {
-            if model.xtreamSources.count > 1 {
+            if model.vodSources.count > 1 {
                 Section("Login") {
-                    ForEach(model.xtreamSources) { s in
+                    ForEach(model.vodSources) { s in
                         Button { Task { await browser.open(s) } } label: {
                             HStack { Text(s.name); Spacer(); if s.id == current?.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) } }
                         }
@@ -82,7 +82,7 @@ import SwiftUI
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let why): EmptyNote(title: "Could not load this category", detail: why)
             default:
-                grid(model.settings.sortAtoZ ? VodSort.sorted(browser.items) { $0.title } : browser.items, empty: "Nothing in this category.")
+                grid(model.settings.sortAtoZ ? browser.itemsAZ : browser.items, empty: "Nothing in this category.")
             }
         }
     }
@@ -114,11 +114,7 @@ import SwiftUI
             Button(action: action) {
                 ZStack {
                     Theme.panel2
-                    if let p = item.poster, let u = URL(string: p) {
-                        AsyncImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Text(item.title).font(.caption).padding() }
-                    } else {
-                        Text(item.title).font(.caption).multilineTextAlignment(.center).padding()
-                    }
+                    Art(address: item.poster) { Text(item.title).font(.caption).multilineTextAlignment(.center).padding() }
                 }
                 .frame(width: 230, height: 345)
                 .clipped()

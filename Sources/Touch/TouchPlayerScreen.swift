@@ -1,15 +1,14 @@
 import SwiftUI
-import UIKit
 
 /**
- * Full-screen playback on iPad.
+ * Full-screen playback on iPhone, iPad and Mac.
  * Touch: tap shows or hides the controls; double-tap the left or right side skips back 10 s / forward 30 s;
  * on live TV swipe up or down to change channel.
  * Keyboard: Space play/pause, ← → skip (live: info), ↑ ↓ change channel, S subtitles, A audio, F favourite, I info, Esc close.
  */
-@MainActor struct PadPlayerScreen: View {
+@MainActor struct TouchPlayerScreen: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let request: PlayRequest
 
     @StateObject private var engine = VLCEngine()
@@ -19,6 +18,8 @@ import UIKit
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
     @State private var retries = 0
+    /** Live TV stopped because the app went out of sight; started again when it comes back. */
+    @State private var stoppedInBackground = false
     @State private var scrubbing = false
     @State private var scrubValue = 0.0
 
@@ -28,11 +29,12 @@ import UIKit
     }
 
     private var isLive: Bool { request.kind == .live }
+    private var address: String { channel.map { model.playURL($0) } ?? request.url }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCVideoView(engine: engine).ignoresSafeArea()
+            PlayerSurface(engine: engine).ignoresSafeArea()
             touchLayer
             if engine.buffering && !engine.failed { ProgressView().controlSize(.large).tint(.white) }
             if engine.failed { failedNote }
@@ -46,27 +48,39 @@ import UIKit
             }
             keyboardShortcuts
         }
+        #if os(iOS)
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
+        #endif
+        #if os(macOS)
+        .onContinuousHover { if case .active = $0 { showControls() } }
+        #endif
+        .onChange(of: phase) { _, now in phaseChanged(now) }
         .animation(.easeOut(duration: 0.2), value: controls)
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
+            KeepAwake.shared.begin()
             start(request.url, at: request.startSeconds)
             showControls()
         }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
+            KeepAwake.shared.end()
             savePosition()
             engine.stop()
         }
         .onChange(of: engine.failed) { _, failed in
             if failed, isLive, retries < 2 {
                 retries += 1
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { start(channel?.streamURL ?? request.url, at: 0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { start(address, at: 0) }
             }
         }
-        .onChange(of: engine.ended) { _, ended in if ended, !isLive { close() } }
-        .onChange(of: engine.seconds) { _, s in if !scrubbing { scrubValue = Double(s) } }
+        .onChange(of: engine.ended) { _, ended in
+            guard ended else { return }
+            if !isLive { close() } else if retries < 2 { retries += 1; start(address, at: 0) }
+        }
+        .onChange(of: engine.seconds) { _, s in
+            if !scrubbing { scrubValue = Double(s) }
+            tick(s)
+        }
     }
 
     // MARK: - Touch
@@ -76,8 +90,12 @@ import UIKit
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                    #if os(macOS)
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                    #else
                     guard !isLive else { return }
                     skip(point.x < geo.size.width / 2 ? -10 : 30)
+                    #endif
                 }
                 .onTapGesture { if controls { hideControls() } else { showControls() } }
                 .gesture(DragGesture(minimumDistance: 50).onEnded { v in
@@ -96,6 +114,9 @@ import UIKit
             Spacer()
             bottomBar
         }
+        .buttonStyle(.plain)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
         .background(
             LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().allowsHitTesting(false)
@@ -103,8 +124,9 @@ import UIKit
     }
 
     private var topBar: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: Device.isPhone ? 6 : 18) {
             Button { close() } label: { Image(systemName: "xmark").font(.title2.weight(.semibold)).frame(width: 44, height: 44) }
+                .accessibilityLabel("Close")
             VStack(alignment: .leading, spacing: 2) {
                 Text(channel.map { "\($0.number)  \($0.name)" } ?? request.title).font(.headline).lineLimit(1)
                 if let s = request.subtitle, channel == nil { Text(s).font(.subheadline).foregroundStyle(.white.opacity(0.7)).lineLimit(1) }
@@ -112,6 +134,12 @@ import UIKit
             Spacer()
             subtitleMenu
             audioMenu
+            if let ch = channel, model.settings.multiView {
+                Button { engine.stop(); model.playMulti([ch]) } label: {
+                    Image(systemName: "rectangle.split.2x2").font(.title2).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Multi-view")
+            }
             if let ch = channel {
                 Button { toggleFavourite(ch) } label: {
                     Image(systemName: model.isFavourite(ch) ? "star.fill" : "star").font(.title2).frame(width: 44, height: 44)
@@ -119,7 +147,7 @@ import UIKit
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 24).padding(.top, 12)
+        .padding(.horizontal, Device.isPhone ? 12 : 24).padding(.top, 12)
     }
 
     private var subtitleMenu: some View {
@@ -154,7 +182,7 @@ import UIKit
     }
 
     private var centerButtons: some View {
-        HStack(spacing: 70) {
+        HStack(spacing: Device.isPhone ? 40 : 70) {
             if isLive {
                 roundButton("chevron.up", size: 30) { zap(-1) }
             } else {
@@ -214,7 +242,7 @@ import UIKit
         VStack(spacing: 14) {
             Text(isLive ? "This channel is not responding." : "This video could not be played.").font(.headline)
             HStack(spacing: 20) {
-                Button("Try again") { retries = 0; start(channel?.streamURL ?? request.url, at: Double(engine.seconds)) }
+                Button("Try again") { retries = 0; start(address, at: isLive ? 0 : Double(engine.seconds)) }
                     .buttonStyle(.borderedProminent)
                 Button("Close") { close() }.buttonStyle(.bordered)
             }
@@ -268,7 +296,7 @@ import UIKit
         channel = next
         retries = 0
         model.noteWatched(next)
-        start(next.streamURL, at: 0)
+        start(model.playURL(next), at: 0)
         showControls()
     }
 
@@ -305,6 +333,26 @@ import UIKit
         }
     }
 
+    /** Saves the place in a film and lets go of the stream when the app is put away; live TV starts again on return. */
+    private func phaseChanged(_ now: ScenePhase) {
+        #if !os(macOS)
+        if now == .background {
+            savePosition()
+            if isLive { stoppedInBackground = true; engine.stop() } else { engine.pause() }
+        } else if now == .active, stoppedInBackground {
+            stoppedInBackground = false
+            // The group may have been locked again meanwhile.
+            if let ch = channel, model.isLocked(ch.groupId) { close() } else { start(address, at: 0) }
+        }
+        #endif
+    }
+
+    /** Also saved every 20 seconds, in case the app is closed without warning. */
+    private func tick(_ s: Int) {
+        if s > 0, s % 20 == 0 { savePosition() }
+        if isLive, s == 30 { retries = 0 }
+    }
+
     private func savePosition() {
         guard let key = request.resumeKey, engine.seconds > 0 else { return }
         model.savePosition(key, seconds: Double(engine.seconds), duration: Double(engine.lengthSeconds))
@@ -314,7 +362,6 @@ import UIKit
         savePosition()
         engine.stop()
         model.nowPlaying = nil
-        dismiss()
     }
 
     private func clock(_ s: Int) -> String {

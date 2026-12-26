@@ -1,31 +1,32 @@
 import SwiftUI
 
 /**
- * The guide on iPad: channels down, time across, fitted to the window width. Tap a programme on now to watch,
+ * The guide on iPhone, iPad and Mac: channels down, time across, fitted to the window width. Tap a programme on now to watch,
  * any other for details (and Replay on catch-up channels). Swipe sideways or use ⌘← / ⌘→ for earlier and later.
  */
-@MainActor struct PadGuideView: View {
+@MainActor struct TouchGuideView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @IsWide private var wide
     @State private var page = 0
     @State private var pickingGroup = false
     @State private var info: GuideSelection?
 
-    private var hours: Int { sizeClass == .regular ? 3 : 2 }
-    private var nameWidth: CGFloat { sizeClass == .regular ? 190 : 120 }
+    /** Minutes across: three hours in a wide window, an hour and a half on iPhone so titles stay readable. */
+    private var minutes: Int { wide ? 180 : 90 }
+    private var nameWidth: CGFloat { wide ? 190 : 96 }
     private let rowHeight: CGFloat = 58
 
     private func windowStart(_ now: Date) -> Date {
         let t = now.timeIntervalSince1970
-        return Date(timeIntervalSince1970: (t / 1800).rounded(.down) * 1800 + Double(page * hours) * 3600)
+        return Date(timeIntervalSince1970: (t / 1800).rounded(.down) * 1800 + Double(page * minutes) * 60)
     }
 
     var body: some View {
         let start = windowStart(model.now)
-        let end = start.addingTimeInterval(Double(hours) * 3600)
+        let end = start.addingTimeInterval(Double(minutes) * 60)
         let list = model.channels(model.livePick)
         GeometryReader { geo in
-            let perMinute = max(2, (geo.size.width - nameWidth - 24) / CGFloat(hours * 60))
+            let perMinute = max(2, (geo.size.width - nameWidth - 24) / CGFloat(minutes))
             VStack(spacing: 0) {
                 timeHeader(start, perMinute: perMinute)
                 Divider()
@@ -48,10 +49,11 @@ import SwiftUI
                 }
             }
         }
-        .navigationTitle("Guide · \(model.groupName(model.livePick))")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(wide ? "Guide · \(model.groupName(model.livePick))" : model.groupName(model.livePick))
+        .inlineTitle()
+        .background(Theme.background)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .barTrailing) {
                 Button { pickingGroup = true } label: { Label("Group", systemImage: "line.3.horizontal.decrease.circle") }
                 Button { page -= 1 } label: { Label("Earlier", systemImage: "chevron.left") }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
@@ -64,17 +66,23 @@ import SwiftUI
             NavigationStack {
                 GroupList { model.livePick = $0; pickingGroup = false }
                     .navigationTitle("Group")
-                    .toolbar { Button("Done") { pickingGroup = false } }
+                    .inlineTitle()
+                    .closeButton { pickingGroup = false }
             }
             .environment(model)
         }
-        .sheet(item: $info) { sel in ProgrammeSheet(selection: sel).environment(model).presentationDetents([.medium, .large]) }
+        .sheet(item: $info) { sel in
+            ProgrammeSheet(selection: sel).environment(model)
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                #endif
+        }
     }
 
     private func timeHeader(_ start: Date, perMinute: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text(Fmt.dayTime(start)).font(.caption).foregroundStyle(Theme.sub).frame(width: nameWidth, alignment: .leading)
-            ForEach(0..<(hours * 2), id: \.self) { i in
+            ForEach(0..<(minutes / 30), id: \.self) { i in
                 Text(Fmt.time(start.addingTimeInterval(Double(i) * 1800))).font(.caption).foregroundStyle(Theme.sub)
                     .frame(width: perMinute * 30, alignment: .leading)
             }
@@ -89,7 +97,7 @@ import SwiftUI
         return HStack(spacing: 0) {
             Button { model.play(ch, from: list) } label: {
                 HStack(spacing: 8) {
-                    Logo(url: ch.logo, size: 28)
+                    if wide { Logo(url: ch.logo, size: 28) }
                     Text(ch.name).font(.caption).lineLimit(2).foregroundStyle(Theme.text)
                     Spacer(minLength: 0)
                 }
@@ -101,7 +109,7 @@ import SwiftUI
             .padding(.trailing, 4)
             if progs.isEmpty {
                 Text("No information").font(.caption).foregroundStyle(Theme.sub).padding(.horizontal, 10)
-                    .frame(width: perMinute * CGFloat(hours * 60), height: rowHeight, alignment: .leading)
+                    .frame(width: perMinute * CGFloat(minutes), height: rowHeight, alignment: .leading)
                     .background(Theme.panel.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
             } else {
                 ForEach(segments(progs, start: start, end: end, perMinute: perMinute), id: \.offset) { seg in

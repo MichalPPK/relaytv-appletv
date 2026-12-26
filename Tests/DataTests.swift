@@ -1,5 +1,5 @@
 import XCTest
-@testable import RelayTV
+@testable import RelayMobile
 
 /** The playlist, guide and address logic. Run with Product > Test (⌘U) in Xcode. */
 final class DataTests: XCTestCase {
@@ -85,5 +85,69 @@ final class DataTests: XCTestCase {
         XCTAssertEqual(EpgNames.normalize("US: Northline News HD"), "northlinenews")
         XCTAssertEqual(EpgNames.normalize("Northline News (East)"), "northlinenews")
         XCTAssertEqual(VodSort.sorted(["Zorro", "[EN] Avatar", "2012", "écoute", "batman"]) { $0 }, ["2012", "[EN] Avatar", "batman", "écoute", "Zorro"])
+    }
+
+    func testCatchupUsesTheServersTimeZone() {
+        let u = XtreamURLs(server: "host.tv", username: "a", password: "b")
+        let start = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(u.timeshift("7", minutes: 60, start: start, ext: "ts", zone: "Europe/Warsaw"), "http://host.tv/timeshift/a/b/60/1970-01-01:01-00/7.ts")
+        XCTAssertEqual(u.timeshift("7", minutes: 60, start: start, ext: "ts", zone: "Not/AZone"), "http://host.tv/timeshift/a/b/60/1970-01-01:00-00/7.ts")
+    }
+
+    func testLoginsLeaveTheSettingsFile() throws {
+        var vault: [String: Data] = [:]
+        let full = [Source(id: "x", name: "TV", kind: .xtream, server: "http://h", username: "me", password: "secret"),
+                    Source(id: "m", name: "List", kind: .m3u, url: "http://h/get?password=secret")]
+        let sealed = SourceVault.sealed(full) { vault[$0] = $1; return true }
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(sealed), as: UTF8.self).contains("secret"))
+        XCTAssertEqual(SourceVault.opened(sealed) { vault[$0] }, full)
+        // No Keychain: nothing is lost.
+        XCTAssertEqual(SourceVault.sealed(full) { _, _ in false }, full)
+        XCTAssertEqual(SourceVault.opened(full) { _ in nil }, full)
+    }
+
+    @MainActor func testLockedChannelsCannotBeReachedByChangingChannel() {
+        let m = AppModel()
+        m.savingOff = true
+        func ch(_ id: String, _ g: String) -> Channel {
+            Channel(id: id, sourceId: "A", number: 1, name: id, groupId: g, logo: nil, streamURL: "http://x", epgId: nil,
+                    archiveDays: 0, catchupType: nil, catchupSource: nil, xtreamStreamId: nil)
+        }
+        let list = [ch("1", "open"), ch("2", "adult"), ch("3", "open")]
+        m.pin = "1234"; m.lockedGroups = ["adult"]; m.unlocked = false
+        XCTAssertEqual(m.zappable(list, from: list[0]).map(\.id), ["1", "3"])
+        m.playMulti(list)
+        XCTAssertEqual(m.nowPlaying?.zapList.map(\.id), ["1", "3"])
+        XCTAssertFalse(m.checkPin("0000"))
+        XCTAssertTrue(m.checkPin("1234"))
+        XCTAssertEqual(m.zappable(list, from: list[0]).map(\.id), ["1", "2", "3"])
+        m.relock()
+        XCTAssertTrue(m.isLocked("adult"))
+    }
+
+    @MainActor func testXtreamAddressesAreMadeWhenPlaying() {
+        let m = AppModel()
+        m.savingOff = true
+        m.sources = [Source(id: "A", name: "TV", kind: .xtream, server: "h.tv", username: "u", password: "p")]
+        let movie = VodItem(id: "9", sourceId: "A", title: "M", categoryId: "", poster: nil, year: nil, rating: nil, streamURL: "movie:mkv", added: 0, genre: nil)
+        XCTAssertEqual(m.playURL(movie), "http://h.tv/movie/u/p/9.mkv")
+    }
+
+    func testDemoIsComplete() {
+        let c = Demo.catalog(sourceId: "demo"), now = Date()
+        let set = GuideSet([Demo.guide(around: now)])
+        for ch in c.channels {
+            XCTAssertTrue(ch.streamURL.hasPrefix("https://"))
+            XCTAssertNotNil(set.now(ch, at: now), ch.name)
+            XCTAssertTrue(c.groups.contains { $0.id == ch.groupId })
+        }
+        XCTAssertFalse(Demo.items(shows: false, category: nil, sourceId: "demo").isEmpty)
+    }
+
+    func testOldSettingsStillOpen() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"sortAtoZ":false,"splash":"default"}"#.utf8))
+        XCTAssertFalse(old.sortAtoZ)
+        XCTAssertEqual(old.theme, "midnight")
+        XCTAssertEqual(SplashPictures.asset(old.splash), "Splash-signal")
     }
 }

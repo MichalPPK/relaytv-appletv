@@ -14,7 +14,7 @@ enum GroupPick: Hashable {
 
 /** What the full-screen player is asked to play. */
 struct PlayRequest: Identifiable {
-    enum Kind { case live, movie, episode, catchup }
+    enum Kind { case live, movie, episode, catchup, multi }
     let id = UUID()
     let kind: Kind
     let title: String
@@ -47,21 +47,32 @@ struct ResumePoint: Codable, Hashable {
 final class AppModel {
     // Saved (RootView saves each one when it changes).
     var settings: AppSettings = Store.load("settings", AppSettings.self) ?? AppSettings()
-    var sources: [Source] = Store.load("sources", [Source].self) ?? []
+    var sources: [Source] = SourceVault.opened(Store.load("sources", [Source].self) ?? [])
     var guides: [GuideSource] = Store.load("guides", [GuideSource].self) ?? []
     var favourites: [String] = Store.load("favourites", [String].self) ?? []
     var recent: [String] = Store.load("recent", [String].self) ?? []
     var vodFavourites: [VodItem] = Store.load("vodFavourites", [VodItem].self) ?? []
     var resume: [ResumePoint] = Store.load("resume", [ResumePoint].self) ?? []
     var lockedGroups: Set<String> = Store.load("lockedGroups", Set<String>.self) ?? []
-    var pin: String = Store.load("pin", String.self) ?? ""
+    var pin: String = PinVault.load()
     /** Movies and shows opened lately, for Continue watching. */
     var vodHistory: [VodItem] = Store.load("vodHistory", [VodItem].self) ?? []
 
+    init() {
+        ThemeStore.shared.set(theme: settings.theme, accent: settings.accent)
+        // Posters and logos are kept between runs instead of being downloaded each time a list scrolls.
+        URLCache.shared = URLCache(memoryCapacity: 40 << 20, diskCapacity: 250 << 20)
+    }
+
+    /** Set while taking App Store screenshots, so nothing is written. */
+    @ObservationIgnored var savingOff = false
+
     func persist() {
-        Store.save("settings", settings); Store.save("sources", sources); Store.save("guides", guides)
+        guard !savingOff else { return }
+        Store.save("settings", settings); Store.save("guides", guides)
+        Store.save("sources", SourceVault.sealed(sources))
         Store.save("favourites", favourites); Store.save("recent", recent); Store.save("vodFavourites", vodFavourites)
-        Store.save("resume", resume); Store.save("lockedGroups", lockedGroups); Store.save("pin", pin)
+        Store.save("resume", resume); Store.save("lockedGroups", lockedGroups); PinVault.save(pin)
         Store.save("vodHistory", vodHistory)
     }
 
@@ -108,7 +119,8 @@ final class AppModel {
         }
     }
 
-    var xtreamSources: [Source] { sources.filter { $0.enabled && $0.kind == .xtream } }
+    /** Logins that offer movies and shows (every kind except M3U). */
+    var vodSources: [Source] { sources.filter { $0.enabled && $0.kind != .m3u } }
     func source(_ id: String) -> Source? { sources.first { $0.id == id } }
     func channel(_ id: String) -> Channel? { byId[id] }
 
@@ -154,6 +166,7 @@ final class AppModel {
             case .m3u:
                 let text = try await Http.text(s.url)
                 catalog = M3UParser.parse(text, sourceId: s.id)
+            case .demo: return (s.id, Demo.catalog(sourceId: s.id), nil)
             }
             if catalog.channels.isEmpty { throw RelayError.empty("\(s.name) has no channels.") }
             if let d = try? JSONEncoder().encode(catalog) { try? d.write(to: file) }
@@ -171,7 +184,12 @@ final class AppModel {
     func guideList() -> [(name: String, url: String)] {
         var out: [(name: String, url: String)] = []
         for s in sources where s.enabled && s.useProviderGuide {
-            let u: String? = s.kind == .xtream ? XtreamClient(s).urls.xmltv() : catalogs[s.id]?.guideURL
+            let u: String?
+            switch s.kind {
+            case .xtream: u = XtreamClient(s).urls.xmltv()
+            case .m3u: u = catalogs[s.id]?.guideURL
+            case .demo: u = Demo.guideAddress
+            }
             if let u { out.append((name: "\(s.name) guide", url: u)) }
         }
         for g in guides where g.enabled && !g.url.isEmpty { out.append((name: g.name, url: g.url)) }
@@ -207,6 +225,7 @@ final class AppModel {
 
     /** Downloads a guide (kept for 12 hours) and reads it on a background thread. */
     nonisolated static func loadGuide(_ url: String, shiftHours: Double, force: Bool) async throws -> EpgIndex {
+        if url == Demo.guideAddress { return Demo.guide(around: Date()) }
         let name = "guide-\(stableHash(url))"
         let xml = Store.cacheFile(name + ".xml")
         let attrs = try? FileManager.default.attributesOfItem(atPath: xml.path)
@@ -249,10 +268,11 @@ final class AppModel {
 
     func channels(_ pick: GroupPick) -> [Channel] {
         let hide = settings.hideLocked && !unlocked && !pin.isEmpty
+        func shown(_ list: [Channel]) -> [Channel] { hide ? list.filter { !lockedGroups.contains($0.groupId) } : list }
         switch pick {
-        case .all: return hide ? channels.filter { !lockedGroups.contains($0.groupId) } : channels
-        case .favourites: return favourites.compactMap { byId[$0] }
-        case .recent: return recent.compactMap { byId[$0] }
+        case .all: return shown(channels)
+        case .favourites: return shown(favourites.compactMap { byId[$0] })
+        case .recent: return shown(recent.compactMap { byId[$0] })
         case .group(let id): return byGroup[id] ?? []
         }
     }
@@ -291,6 +311,20 @@ final class AppModel {
 
     // MARK: - Playing
 
+    /**
+     * The address to play. Xtream addresses contain the login, so lists and saved favourites hold only "live:ts" or
+     * "movie:mkv" and the address is put together here.
+     */
+    func playURL(_ ch: Channel) -> String {
+        guard ch.streamURL.hasPrefix("live:"), let id = ch.xtreamStreamId, let s = source(ch.sourceId) else { return ch.streamURL }
+        return XtreamClient(s).urls.live(id, String(ch.streamURL.dropFirst(5)))
+    }
+
+    func playURL(_ m: VodItem) -> String {
+        guard m.streamURL.hasPrefix("movie:"), let s = source(m.sourceId) else { return m.streamURL }
+        return XtreamClient(s).urls.movie(m.id, String(m.streamURL.dropFirst(6)))
+    }
+
     func noteWatched(_ ch: Channel) {
         recent.removeAll { $0 == ch.id }
         recent.insert(ch.id, at: 0)
@@ -301,17 +335,36 @@ final class AppModel {
         withPin(for: ch.groupId) { [self] in
             noteWatched(ch)
             let p = guide.now(ch)
-            nowPlaying = PlayRequest(kind: .live, title: ch.name, subtitle: p?.title, url: ch.streamURL, channel: ch,
-                                     zapList: list.isEmpty ? [ch] : list, resumeKey: nil, startSeconds: 0)
+            nowPlaying = PlayRequest(kind: .live, title: ch.name, subtitle: p?.title, url: playURL(ch), channel: ch,
+                                     zapList: zappable(list, from: ch), resumeKey: nil, startSeconds: 0)
         }
     }
+
+    /**
+     * The channels Up and Down may reach from [ch]. Locked ones are left out until the PIN has been entered: changing
+     * channel in the player must not be a way around the lock.
+     */
+    func zappable(_ list: [Channel], from ch: Channel) -> [Channel] {
+        let open = list.filter { !isLocked($0.groupId) || $0.id == ch.id }
+        return open.contains { $0.id == ch.id } ? open : [ch] + open
+    }
+
+    /** Opens several channels at once (up to four; two on iPhone). Locked ones are left out. */
+    func playMulti(_ list: [Channel]) {
+        nowPlaying = PlayRequest(kind: .multi, title: "Multi-view", subtitle: nil, url: "", channel: nil,
+                                 zapList: list.filter { !isLocked($0.groupId) }, resumeKey: nil, startSeconds: 0)
+    }
+
+    /** The app went out of sight: ask for the PIN again next time. */
+    func relock() { unlocked = false }
 
     func catchupURL(_ ch: Channel, _ p: Programme) -> String? {
         let now = Date()
         guard ch.archiveDays > 0, p.start < now, p.start > now.addingTimeInterval(-Double(ch.archiveDays) * 86400) else { return nil }
         if let sid = ch.xtreamStreamId, let src = source(ch.sourceId) {
             let minutes = max(1, Int((p.end.timeIntervalSince(p.start) / 60).rounded(.up)))
-            return XtreamClient(src).urls.timeshift(sid, minutes: minutes, start: p.start, ext: settings.liveFormat)
+            return XtreamClient(src).urls.timeshift(sid, minutes: minutes, start: p.start, ext: settings.liveFormat,
+                                                    zone: settings.catchupServerTime ? catalogs[ch.sourceId]?.serverTimeZone : nil)
         }
         return M3UCatchup.url(ch, p, now: now)
     }
@@ -332,7 +385,7 @@ final class AppModel {
 
     func playMovie(_ m: VodItem, fromStart: Bool = false) {
         noteWatched(m)
-        nowPlaying = PlayRequest(kind: .movie, title: m.title, subtitle: m.year, url: m.streamURL, channel: nil, zapList: [],
+        nowPlaying = PlayRequest(kind: .movie, title: m.title, subtitle: m.year, url: playURL(m), channel: nil, zapList: [],
                                  resumeKey: m.key, startSeconds: fromStart ? 0 : resumePoint(m.key)?.seconds ?? 0)
     }
 
@@ -352,6 +405,17 @@ final class AppModel {
             resume.insert(ResumePoint(key: key, seconds: seconds, duration: duration, updated: Date()), at: 0)
             if resume.count > 300 { resume.removeLast(resume.count - 300) }
         }
+    }
+
+    // MARK: - Demo
+
+    var hasDemo: Bool { sources.contains { $0.kind == .demo } }
+
+    /** Adds the built-in demo (freely licensed films and test streams), to look around without a playlist. */
+    func addDemo() {
+        guard !hasDemo else { return }
+        sources.append(Source(id: "demo", name: "Demo", kind: .demo))
+        Task { await reloadChannels() }
     }
 
     func isFavourite(_ v: VodItem) -> Bool { vodFavourites.contains { $0.key == v.key } }

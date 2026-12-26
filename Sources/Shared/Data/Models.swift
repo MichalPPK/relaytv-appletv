@@ -2,7 +2,7 @@ import Foundation
 
 /** A playlist login: an Xtream Codes server or an M3U address. Several can be added and used together. */
 struct Source: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case xtream, m3u }
+    enum Kind: String, Codable { case xtream, m3u, demo }
 
     var id: String = UUID().uuidString
     var name: String
@@ -108,6 +108,8 @@ struct Catalog: Codable {
     var channels: [Channel]
     /** Guide address the playlist itself names (M3U url-tvg / x-tvg-url). */
     var guideURL: String?
+    /** The provider's own time zone ("Europe/London"), which its catch-up addresses use. */
+    var serverTimeZone: String? = nil
     static let empty = Catalog(groups: [], channels: [], guideURL: nil)
 }
 

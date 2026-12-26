@@ -5,7 +5,7 @@ import SwiftUI
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 NavigationLink { SourcesView() } label: {
                     LabeledContent("Playlists", value: "\(model.sources.filter(\.enabled).count) on")
                 }
@@ -15,6 +15,7 @@ import SwiftUI
                 NavigationLink("Playback") { PlaybackSettings() }
                 NavigationLink("Parental lock") { ParentalSettings() }
                 NavigationLink("Appearance") { AppearanceSettings() }
+                NavigationLink("Tip jar") { TipJarView() }
                 NavigationLink("About") { AboutView() }
             }
             .navigationTitle("Settings")
@@ -28,14 +29,14 @@ import SwiftUI
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 ForEach(model.sources) { s in
                     NavigationLink { SourceEditor(source: s, isNew: false) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(s.name)
-                                Text(s.kind == .xtream ? "Xtream · \(XtreamURLs.normalize(s.server))" : "M3U playlist").font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
+                                Text(kindText(s)).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                                 if let e = model.sourceErrors[s.id] { Text(e).font(.caption).foregroundStyle(.orange).lineLimit(2) }
                             }
                             Spacer()
@@ -50,9 +51,18 @@ import SwiftUI
                 NavigationLink("Add an Xtream login") { SourceEditor(source: Source(name: "Xtream \(model.sources.count + 1)", kind: .xtream), isNew: true) }
                 NavigationLink("Add an M3U playlist") { SourceEditor(source: Source(name: "Playlist \(model.sources.count + 1)", kind: .m3u), isNew: true) }
                 Button("Reload all playlists") { Task { await model.reloadChannels() } }
+                if !model.hasDemo { Button("Add the demo") { model.addDemo() } }
             }
         }
         .navigationTitle("Playlists")
+    }
+
+    private func kindText(_ s: Source) -> String {
+        switch s.kind {
+        case .xtream: return "Xtream · \(XtreamURLs.normalize(s.server))"
+        case .m3u: return "M3U playlist"
+        case .demo: return "Freely licensed films and test streams"
+        }
     }
 }
 
@@ -70,22 +80,27 @@ import SwiftUI
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 TextField("Name", text: $draft.name)
-                if draft.kind == .xtream {
-                    TextField("Server (http://host:port)", text: $draft.server).textContentType(.URL).autocorrectionDisabled()
-                    TextField("Username", text: $draft.username).textContentType(.username).autocorrectionDisabled()
+                switch draft.kind {
+                case .xtream:
+                    TextField("Server (http://host:port)", text: $draft.server).plainEntry(url: true)
+                    TextField("Username", text: $draft.username).textContentType(.username).plainEntry()
                     SecureField("Password", text: $draft.password)
-                } else {
-                    TextField("Playlist address (http://…/playlist.m3u)", text: $draft.url).textContentType(.URL).autocorrectionDisabled()
+                case .m3u:
+                    TextField("Playlist address (http://…/playlist.m3u)", text: $draft.url).plainEntry(url: true)
+                case .demo:
+                    Text("The demo needs no login.").foregroundStyle(Theme.sub)
                 }
                 Toggle("Use the provider's own TV guide", isOn: $draft.useProviderGuide)
                 if !isNew { Toggle("Playlist on", isOn: $draft.enabled) }
             } footer: {
-                Text(draft.kind == .xtream
-                     ? "The details your provider sent you. Movies and shows come from Xtream logins."
-                     : "An M3U address. Its own guide (url-tvg) is used when the switch above is on.")
+                switch draft.kind {
+                case .xtream: Text("The details your provider sent you. Movies and shows come from Xtream logins. Your login is kept in this device's Keychain and is only sent to your provider.")
+                case .m3u: Text("An M3U address. Its own guide (url-tvg) is used when the switch above is on. The address is kept in this device's Keychain.")
+                case .demo: Text("Films by the Blender Foundation, licensed CC BY, and Apple's public test streams.")
+                }
             }
             if let problem { Section { Text(problem).foregroundStyle(.orange) } }
             Section {
@@ -93,6 +108,7 @@ import SwiftUI
                     .disabled(checking)
                 if !isNew {
                     Button("Delete this playlist", role: .destructive) {
+                        Secrets.remove("source-\(draft.id)")
                         model.sources.removeAll { $0.id == draft.id }
                         Task { await model.reloadChannels() }
                         dismiss()
@@ -117,14 +133,19 @@ import SwiftUI
             case .m3u:
                 let text = try await Http.text(draft.url)
                 if M3UParser.entries(text).isEmpty { problem = "No channels found at that address."; return }
+            case .demo: break
             }
         } catch {
             problem = describe(error)
             return
         }
-        if let i = model.sources.firstIndex(where: { $0.id == draft.id }) { model.sources[i] = draft } else { model.sources.append(draft) }
-        Task { await model.reloadChannels() }
+        // Leave this screen first: adding the first playlist replaces the Welcome screen it was opened from.
         dismiss()
+        let saved = draft, model = self.model
+        DispatchQueue.main.async {
+            if let i = model.sources.firstIndex(where: { $0.id == saved.id }) { model.sources[i] = saved } else { model.sources.append(saved) }
+            Task { await model.reloadChannels() }
+        }
     }
 }
 
@@ -135,7 +156,7 @@ import SwiftUI
 
     var body: some View {
         @Bindable var m = model
-        List {
+        ThemedList {
             Section {
                 ForEach(model.sources.filter(\.enabled)) { s in
                     if let i = model.sources.firstIndex(where: { $0.id == s.id }) {
@@ -173,6 +194,7 @@ import SwiftUI
             }
 
             Section {
+                #if os(tvOS)
                 HStack {
                     Text("Guide time shift")
                     Spacer()
@@ -180,6 +202,9 @@ import SwiftUI
                     Text(String(format: "%+.1f h", model.settings.guideShiftHours)).monospacedDigit().frame(width: 140)
                     Button("+") { model.settings.guideShiftHours += 0.5 }
                 }
+                #else
+                Stepper(String(format: "Guide time shift: %+.1f h", model.settings.guideShiftHours), value: $m.settings.guideShiftHours, in: -14...14, step: 0.5)
+                #endif
                 Button(model.guideState == .loading ? model.guideNote : "Reload guides now") { Task { await model.reloadGuides(force: true) } }
                     .disabled(model.guideState == .loading)
                 ForEach(model.guideReport, id: \.self) { line in Text(line).font(.caption).foregroundStyle(Theme.sub) }
@@ -201,10 +226,10 @@ import SwiftUI
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 TextField("Name", text: $draft.name)
-                TextField("Guide address (http://…/guide.xml.gz)", text: $draft.url).textContentType(.URL).autocorrectionDisabled()
+                TextField("Guide address (http://…/guide.xml.gz)", text: $draft.url).plainEntry(url: true)
                 if !isNew { Toggle("Guide on", isOn: $draft.enabled) }
             }
             Section {
@@ -236,7 +261,7 @@ import SwiftUI
 
     var body: some View {
         @Bindable var m = model
-        Form {
+        ThemedForm {
             Section {
                 Toggle("Subtitles on by default", isOn: $m.settings.subtitlesOn)
                 Picker("Subtitle language", selection: $m.settings.subtitleLanguage) { languages }
@@ -254,6 +279,12 @@ import SwiftUI
                     Text("6 s (shaky connections)").tag(6000)
                 }
             } footer: { Text("Format is for Xtream logins; change it if channels do not start. It applies after Reload all playlists.") }
+            Section {
+                Toggle("Catch-up in the provider's time zone", isOn: $m.settings.catchupServerTime)
+            } footer: { Text("On suits most providers. Turn it off if replays start hours too early or too late.") }
+            Section {
+                Toggle("Multi-view", isOn: $m.settings.multiView)
+            } footer: { Text("Watch \(Device.isPhone ? "two" : "up to four") channels at once. Each one counts as a connection with your provider.") }
         }
         .navigationTitle("Playback")
     }
@@ -270,13 +301,12 @@ import SwiftUI
 @MainActor struct ParentalSettings: View {
     @Environment(AppModel.self) private var model
     @State private var newPin = ""
-    @State private var askOld = false
 
     var body: some View {
         @Bindable var m = model
-        Form {
+        ThemedForm {
             Section {
-                SecureField(model.pin.isEmpty ? "Choose a PIN (4 or more digits)" : "New PIN", text: $newPin).keyboardType(.numberPad)
+                SecureField(model.pin.isEmpty ? "Choose a PIN (4 or more digits)" : "New PIN", text: $newPin).numberPad()
                 Button(model.pin.isEmpty ? "Set PIN" : "Change PIN") {
                     let p = newPin.filter(\.isNumber)
                     guard p.count >= 4 else { return }
@@ -287,7 +317,7 @@ import SwiftUI
                     Button("Remove PIN", role: .destructive) { model.withPinAlways { model.pin = ""; model.unlocked = false } }
                     Button("Lock again now") { model.unlocked = false }
                 }
-            } footer: { Text("Locked groups ask for the PIN once each time the app starts.") }
+            } footer: { Text("Locked groups ask for the PIN once each time the app is opened.") }
             if !model.pin.isEmpty {
                 Section {
                     Toggle("Hide locked groups", isOn: $m.settings.hideLocked)
@@ -319,24 +349,54 @@ import SwiftUI
 
     var body: some View {
         @Bindable var m = model
-        Form {
+        ThemedForm {
             Section {
                 Toggle("Movies and shows A to Z", isOn: $m.settings.sortAtoZ)
+            }
+            Section("Theme") {
+                ForEach(ThemePalette.all) { t in
+                    Button { model.settings.theme = t.id } label: {
+                        pickRow(t.name, on: model.settings.theme == t.id) {
+                            HStack(spacing: 0) { Color(rgb: t.bg); Color(rgb: t.panel); Color(rgb: t.panel2) }
+                                .frame(width: Device.isTV ? 150 : 66, height: Device.isTV ? 50 : 28)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.white.opacity(0.2)))
+                        }
+                    }
+                }
+            }
+            Section("Accent colour") {
+                ForEach(AccentChoice.all) { a in
+                    Button { model.settings.accent = a.id } label: {
+                        pickRow(a.name, on: model.settings.accent == a.id) {
+                            Circle().fill(Color(rgb: a.color)).frame(width: Device.isTV ? 44 : 24, height: Device.isTV ? 44 : 24)
+                        }
+                    }
+                }
             }
             Section("Start-up picture") {
                 ForEach(SplashPictures.all, id: \.id) { p in
                     Button { model.settings.splash = p.id } label: {
-                        HStack(spacing: 30) {
-                            Image(SplashPictures.asset(p.id)).resizable().scaledToFill().frame(width: 240, height: 135).clipShape(RoundedRectangle(cornerRadius: 10))
-                            Text(p.name)
-                            Spacer()
-                            if model.settings.splash == p.id { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                        pickRow(p.name, on: model.settings.splash == p.id) {
+                            Image(SplashPictures.asset(p.id)).resizable().scaledToFill()
+                                .frame(width: Device.isTV ? 240 : 96, height: Device.isTV ? 135 : 54).clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                     }
                 }
             }
         }
+        .rowButtons()
         .navigationTitle("Appearance")
+    }
+
+    private func pickRow<Sample: View>(_ name: String, on: Bool, @ViewBuilder sample: () -> Sample) -> some View {
+        HStack(spacing: Device.isTV ? 30 : 14) {
+            sample()
+            Text(name)
+            Spacer()
+            if on { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("Selected") }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -344,20 +404,63 @@ import SwiftUI
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        List {
-            HStack(spacing: 30) {
-                RelayLogo(size: 100)
-                VStack(alignment: .leading) {
-                    Text("PRX RelayTV for Apple TV").font(.title3)
-                    Text("Version \(AppInfo.version)").foregroundStyle(Theme.sub)
+        ThemedList {
+            Section {
+                HStack(spacing: Device.isTV ? 30 : 16) {
+                    RelayLogo(size: Device.isTV ? 100 : 60)
+                    VStack(alignment: .leading) {
+                        Text("PRX RelayTV").font(.title3)
+                        Text("Version \(AppInfo.version) for \(Device.name)").foregroundStyle(Theme.sub)
+                    }
                 }
+                LabeledContent("Channels", value: "\(model.channels.count)")
+                LabeledContent("Groups", value: "\(model.groups.count)")
             }
-            LabeledContent("Channels", value: "\(model.channels.count)")
-            LabeledContent("Groups", value: "\(model.groups.count)")
-            Button("Reload everything") { Task { await model.reloadChannels() } }
-            Button("Clear saved lists and guides") { Store.clearCache(); Task { await model.reloadGuides(force: true) } }
-            Text("PRX RelayTV plays your own IPTV subscription. It comes with no channels.").font(.caption).foregroundStyle(Theme.sub)
+            Section {
+                Button("Reload everything") { Task { await model.reloadChannels() } }
+                Button("Clear saved lists and guides") { Store.clearCache(); URLCache.shared.removeAllCachedResponses(); Task { await model.reloadGuides(force: true) } }
+            }
+            Section {
+                #if os(tvOS)
+                LabeledContent("Privacy policy", value: AppInfo.privacyAddress)
+                LabeledContent("Help", value: AppInfo.supportAddress)
+                #else
+                Link("Privacy policy", destination: URL(string: AppInfo.privacyAddress)!)
+                Link("Help", destination: URL(string: AppInfo.supportAddress)!)
+                #endif
+                NavigationLink("Privacy in short") { TextPage(title: "Privacy", text: AppInfo.privacyText) }
+                NavigationLink("Licences and credits") { TextPage(title: "Licences and credits", text: AppInfo.creditsText) }
+                NavigationLink("LGPL 2.1 (VLCKit)") { TextPage(title: "LGPL 2.1", text: AppInfo.lgpl) }
+            } footer: {
+                Text("PRX RelayTV plays your own TV subscription. It comes with no channels.\n© Pawel Klimas (PolandRoX Inc.)")
+            }
         }
         .navigationTitle("About")
+    }
+}
+
+/** A page of text. On Apple TV each paragraph can be focused, because that is how the remote scrolls. */
+@MainActor struct TextPage: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        let parts = text.components(separatedBy: "\n\n")
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    Text(part).font(.callout).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+                        #if os(tvOS)
+                        .focusable()
+                        #else
+                        .textSelection(.enabled)
+                        #endif
+                }
+            }
+            .padding(Metrics.sheetPadding)
+        }
+        .background(Theme.background)
+        .navigationTitle(title)
+        .inlineTitle()
     }
 }

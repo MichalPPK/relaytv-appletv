@@ -2,9 +2,11 @@ import Foundation
 
 enum Http {
     #if os(tvOS)
-    static let userAgent = "PRXRelayTV/1.0 (AppleTV; tvOS)"
+    static let userAgent = "PRXRelayTV/2.0 (AppleTV; tvOS)"
+    #elseif os(macOS)
+    static let userAgent = "PRXRelayTV/2.0 (Macintosh; macOS)"
     #else
-    static let userAgent = "PRXRelayTV/1.0 (iPad; iPadOS)"
+    static let userAgent = "PRXRelayTV/2.0 (iOS)"
     #endif
 
     static let session: URLSession = {

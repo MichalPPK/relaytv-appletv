@@ -6,21 +6,38 @@ import SwiftUI
 
     var body: some View {
         let _ = model.guideVersion
-        HStack(spacing: 20) {
-            Logo(url: channel.logo, size: 50)
-            Text("\(channel.number)").monospacedDigit().foregroundStyle(Theme.sub).frame(width: 80, alignment: .trailing)
+        HStack(spacing: Device.isTV ? 20 : 12) {
+            Text("\(channel.number)").monospacedDigit().font(Device.isTV ? .body : .caption).foregroundStyle(Theme.sub)
+                .lineLimit(1).minimumScaleFactor(0.6).frame(width: Device.isTV ? 80 : 34, alignment: .trailing)
+            Logo(url: channel.logo, size: Device.isTV ? 50 : 34)
             VStack(alignment: .leading, spacing: 4) {
                 Text(channel.name).lineLimit(1)
                 if let p = model.guide.now(channel, at: model.now) {
                     HStack(spacing: 12) {
                         Text(p.title).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
-                        ProgressView(value: p.progress(at: model.now)).frame(width: 120)
+                        if !Device.isPhone { ProgressView(value: p.progress(at: model.now)).frame(width: 120) }
                     }
                 }
             }
-            Spacer()
-            if channel.archiveDays > 0 { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.sub) }
-            if model.isFavourite(channel) { Image(systemName: "star.fill").foregroundStyle(.yellow) }
+            Spacer(minLength: 0)
+            if channel.archiveDays > 0 { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.sub).accessibilityLabel("Catch-up") }
+            if model.isFavourite(channel) { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Favourite") }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/** The press-and-hold menu of a channel. */
+@MainActor struct ChannelMenu: View {
+    @Environment(AppModel.self) private var model
+    let channel: Channel
+    let onCatchup: () -> Void
+
+    var body: some View {
+        Button(model.isFavourite(channel) ? "Remove from favourites" : "Add to favourites") { model.toggleFavourite(channel) }
+        if channel.archiveDays > 0 { Button("Catch-up") { model.withPin(for: channel.groupId, onCatchup) } }
+        if model.settings.multiView {
+            Button("Start multi-view with this") { model.withPin(for: channel.groupId) { model.playMulti([channel]) } }
         }
     }
 }
@@ -33,7 +50,7 @@ import SwiftUI
     var body: some View {
         let multi = Set(model.groups.map(\.sourceId)).count > 1
         let visible = model.visibleGroups
-        List {
+        ThemedList {
             Section {
                 row(.favourites, "Favourites", "star")
                 row(.recent, "Recently watched", "clock")
@@ -50,6 +67,7 @@ import SwiftUI
                 Section("Groups") { ForEach(visible) { g in groupRow(g) } }
             }
         }
+        .rowButtons()
     }
 
     private func row(_ pick: GroupPick, _ title: String, _ icon: String) -> some View {
@@ -91,24 +109,28 @@ import SwiftUI
                 if past.isEmpty {
                     EmptyNote(title: "Nothing to replay", detail: "Catch-up needs the guide for this channel. Check TV guides in Settings.")
                 } else {
-                    List(Array(past), id: \.self) { p in
+                    ThemedList { ForEach(Array(past), id: \.self) { p in
                         Button {
                             dismiss()
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.playCatchup(channel, p) }
                         } label: {
                             HStack(spacing: 24) {
-                                Text(Fmt.dayTime(p.start)).foregroundStyle(Theme.sub).frame(width: 340, alignment: .leading)
+                                Text(Fmt.dayTime(p.start)).foregroundStyle(Theme.sub).lineLimit(1).minimumScaleFactor(0.7).frame(width: Device.isTV ? 340 : 130, alignment: .leading)
                                 Text(p.title).lineLimit(1)
                                 Spacer()
                                 if p.isOn(at: now) { Text("Now").foregroundStyle(Theme.accent) }
                             }
                         }
                         .disabled(model.catchupURL(channel, p) == nil)
-                    }
+                    } }
+                    .rowButtons()
                 }
             }
             .navigationTitle("Catch-up · \(channel.name)")
+            .inlineTitle()
+            .closeButton { dismiss() }
         }
+        .sheetSize()
     }
 }
 
@@ -130,7 +152,7 @@ struct GuideSelection: Identifiable {
             Text(p.title).font(.title2).bold()
             Text("\(ch.name)  ·  \(Fmt.dayTime(p.start)) – \(Fmt.time(p.end))").foregroundStyle(Theme.sub)
             if let d = p.desc, !d.isEmpty { Text(d).frame(maxWidth: 1200, alignment: .leading) }
-            HStack(spacing: 30) {
+            ButtonRow {
                 if model.catchupURL(ch, p) != nil {
                     Button("Replay") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { model.playCatchup(ch, p) } }
                 }
@@ -139,5 +161,11 @@ struct GuideSelection: Identifiable {
             }
         }
         .padding(Metrics.sheetPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.background)
+        #if !os(tvOS)
+        .buttonStyle(.bordered)
+        #endif
+        .sheetSize(560, 300)
     }
 }

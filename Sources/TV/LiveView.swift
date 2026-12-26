@@ -39,8 +39,7 @@ import SwiftUI
                     List(list) { ch in
                         Button { model.play(ch, from: list) } label: { ChannelRow(channel: ch) }
                             .contextMenu {
-                                Button(model.isFavourite(ch) ? "Remove from favourites" : "Add to favourites") { model.toggleFavourite(ch) }
-                                if ch.archiveDays > 0 { Button("Catch-up") { model.withPin(for: ch.groupId) { catchup = ch } } }
+                                ChannelMenu(channel: ch) { catchup = ch }
                             }
                     }
                 }

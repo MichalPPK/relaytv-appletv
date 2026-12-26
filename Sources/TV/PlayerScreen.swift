@@ -1,10 +1,5 @@
 import SwiftUI
 
-/** A button that shows only its content: no system focus look. Used for the full-screen video. */
-struct BareButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label }
-}
-
 /**
  * Full-screen playback.
  * Live: Up and Down change channel, Select shows the info bar, Select again opens the menu.
@@ -12,7 +7,7 @@ struct BareButtonStyle: ButtonStyle {
  */
 @MainActor struct PlayerScreen: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     let request: PlayRequest
 
     @StateObject private var engine = VLCEngine()
@@ -21,6 +16,8 @@ struct BareButtonStyle: ButtonStyle {
     @State private var showMenu = false
     @State private var toast: String?
     @State private var retries = 0
+    /** Live TV stopped because the app went out of sight; started again when it comes back. */
+    @State private var stoppedInBackground = false
     @State private var hideTask: Task<Void, Never>?
     @State private var toastTask: Task<Void, Never>?
     @FocusState private var videoFocused: Bool
@@ -31,11 +28,12 @@ struct BareButtonStyle: ButtonStyle {
     }
 
     private var isLive: Bool { request.kind == .live }
+    private var address: String { channel.map { model.playURL($0) } ?? request.url }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VLCVideoView(engine: engine).ignoresSafeArea()
+            PlayerSurface(engine: engine).ignoresSafeArea()
 
             Button { selectPressed() } label: { Color.clear.contentShape(Rectangle()) }
                 .buttonStyle(BareButtonStyle())
@@ -69,18 +67,22 @@ struct BareButtonStyle: ButtonStyle {
         .confirmationDialog(menuTitle, isPresented: $showMenu, titleVisibility: .visible) { menuButtons }
         .onAppear {
             videoFocused = true
+            KeepAwake.shared.begin()
             start(request.url, at: request.startSeconds)
         }
-        .onDisappear { savePosition(); engine.stop() }
+        .onDisappear { KeepAwake.shared.end(); savePosition(); engine.stop() }
+        .onChange(of: phase) { _, now in phaseChanged(now) }
+        .onChange(of: engine.seconds) { _, s in tick(s) }
         .onChange(of: engine.failed) { _, failed in
             // Live streams drop now and then: try twice before showing the error.
             if failed, isLive, retries < 2 {
                 retries += 1
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { start(channel?.streamURL ?? request.url, at: 0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { start(address, at: 0) }
             }
         }
         .onChange(of: engine.ended) { _, ended in
-            if ended, !isLive { close() }
+            guard ended else { return }
+            if !isLive { close() } else if retries < 2 { retries += 1; start(address, at: 0) }
         }
         .onChange(of: engine.isPlaying) { _, playing in if playing { flashInfo() } }
     }
@@ -92,7 +94,7 @@ struct BareButtonStyle: ButtonStyle {
     }
 
     private func selectPressed() {
-        if engine.failed { retries = 0; start(channel?.streamURL ?? request.url, at: Double(engine.seconds)); return }
+        if engine.failed { retries = 0; start(address, at: isLive ? 0 : Double(engine.seconds)); return }
         if showInfo { showMenu = true } else { flashInfo() }
     }
 
@@ -119,7 +121,7 @@ struct BareButtonStyle: ButtonStyle {
         channel = next
         retries = 0
         model.noteWatched(next)
-        start(next.streamURL, at: 0)
+        start(model.playURL(next), at: 0)
         flashInfo()
     }
 
@@ -141,6 +143,26 @@ struct BareButtonStyle: ButtonStyle {
         }
     }
 
+    /** Saves the place in a film and lets go of the stream when the app is put away; live TV starts again on return. */
+    private func phaseChanged(_ now: ScenePhase) {
+        #if !os(macOS)
+        if now == .background {
+            savePosition()
+            if isLive { stoppedInBackground = true; engine.stop() } else { engine.pause() }
+        } else if now == .active, stoppedInBackground {
+            stoppedInBackground = false
+            // The group may have been locked again meanwhile.
+            if let ch = channel, model.isLocked(ch.groupId) { close() } else { start(address, at: 0) }
+        }
+        #endif
+    }
+
+    /** Also saved every 20 seconds, in case the app is closed without warning. */
+    private func tick(_ s: Int) {
+        if s > 0, s % 20 == 0 { savePosition() }
+        if isLive, s == 30 { retries = 0 }
+    }
+
     private func savePosition() {
         guard let key = request.resumeKey, engine.seconds > 0 else { return }
         model.savePosition(key, seconds: Double(engine.seconds), duration: Double(engine.lengthSeconds))
@@ -150,7 +172,6 @@ struct BareButtonStyle: ButtonStyle {
         savePosition()
         engine.stop()
         model.nowPlaying = nil
-        dismiss()
     }
 
     // MARK: - Menu
@@ -169,6 +190,9 @@ struct BareButtonStyle: ButtonStyle {
                 model.toggleFavourite(ch)
                 say(model.isFavourite(ch) ? "Added to favourites" : "Removed from favourites")
             }
+        }
+        if let ch = channel, model.settings.multiView {
+            Button("Multi-view with this channel") { engine.stop(); model.playMulti([ch]) }
         }
         if !isLive {
             Button("Start over") { engine.seek(toSeconds: 0) }

@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(tvOS)
 import TVVLCKit
+#elseif os(macOS)
+import VLCKit
 #else
 import MobileVLCKit
 #endif
@@ -59,6 +61,16 @@ final class VLCEngine: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         generation += 1
         player.stop()
     }
+
+    /** Silences this player (multi-view plays the sound of one channel only). */
+    var muted = false { didSet { applyMute() } }
+
+    private func applyMute() {
+        // VLC has no audio output until sound starts, so this is applied again when playback begins.
+        if let audio = player.audio, audio.isMuted != muted { audio.isMuted = muted }
+    }
+
+    func pause() { if player.isPlaying { player.pause() } }
 
     func togglePause() {
         if player.isPlaying { player.pause() } else { player.play() }
@@ -160,6 +172,7 @@ final class VLCEngine: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             case .playing:
                 self.buffering = false; self.isPlaying = true
                 self.applySubtitleChoice()
+                self.applyMute()
                 self.tracksChanged += 1
             case .paused:
                 self.isPlaying = false
@@ -171,6 +184,7 @@ final class VLCEngine: NSObject, ObservableObject, VLCMediaPlayerDelegate {
                 self.isPlaying = false
             case .esAdded:
                 self.applySubtitleChoice()
+                self.applyMute()
                 self.tracksChanged += 1
             @unknown default:
                 break
@@ -184,7 +198,7 @@ final class VLCEngine: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if self.buffering { self.buffering = false }
-            if !self.isPlaying, self.player.isPlaying { self.isPlaying = true }
+            if !self.isPlaying, self.player.isPlaying { self.isPlaying = true; self.applyMute() }
             if self.seconds != t { self.seconds = t }
             if self.lengthSeconds != l { self.lengthSeconds = l }
         }
@@ -192,7 +206,22 @@ final class VLCEngine: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 }
 
 /** The video picture. */
-struct VLCVideoView: UIViewRepresentable {
+#if os(macOS)
+struct PlayerSurface: NSViewRepresentable {
+    let engine: VLCEngine
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor.black.cgColor
+        engine.player.drawable = v
+        return v
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+}
+#else
+struct PlayerSurface: UIViewRepresentable {
     let engine: VLCEngine
 
     func makeUIView(context: Context) -> UIView {
@@ -204,3 +233,4 @@ struct VLCVideoView: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
+#endif

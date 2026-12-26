@@ -23,14 +23,12 @@ import SwiftUI
                 }
             }
         }
-        .fullScreenCover(item: $m.nowPlaying) { req in
-            PlayerScreen(request: req).environment(model)
+        .playerCover(model) { req in
+            if req.kind == .multi { MultiViewScreen(request: req) } else { PlayerScreen(request: req) }
         }
-        .sheet(item: $m.pinPrompt) { p in
-            PinSheet(prompt: p).environment(model)
-        }
-        .modifier(SaveOnChange())
+        .modifier(AppPlumbing())
         .task {
+            if ShotMode.apply(to: model) { splashDone = true; return }
             model.start()
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             withAnimation(.easeOut(duration: 0.4)) { splashDone = true }

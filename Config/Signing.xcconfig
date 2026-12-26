@@ -1,0 +1,5 @@
+// The two values to set once. They survive ./setup.sh.
+// Team ID: developer.apple.com/account, Membership details (ten letters and digits). Leave empty to pick the team in Xcode instead.
+DEVELOPMENT_TEAM =
+// Must match the app in App Store Connect. It cannot be changed after the first upload.
+RELAY_BUNDLE_ID = win.pawel.relaytv

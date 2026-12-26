@@ -13,7 +13,7 @@ import SwiftUI
 
     private var windowStart: Date {
         let t = model.now.timeIntervalSince1970
-        return Date(timeIntervalSince1970: (t / 1800).rounded(.down) * 1800 + Double(page) * 1800 * 3)
+        return Date(timeIntervalSince1970: (t / 1800).rounded(.down) * 1800 + Double(page * minutes) * 60)
     }
 
     var body: some View {

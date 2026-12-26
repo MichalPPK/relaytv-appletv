@@ -1,0 +1,39 @@
+# Compiles all three apps, runs the tests, takes the App Store pictures, and makes the .ipa for sideloading.
+# Results are under the run's Artifacts. Nothing is signed or uploaded to Apple here.
+name: Build
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apps:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          ./setup.sh --no-open
+      - name: Apple TV
+        run: tools/ci-build.sh PRXRelayTV 'generic/platform=tvOS'
+      - name: iPhone and iPad
+        if: ${{ !cancelled() }}
+        run: tools/ci-build.sh PRXRelayMobile 'generic/platform=iOS'
+      - name: Mac
+        if: ${{ !cancelled() }}
+        run: tools/ci-build.sh PRXRelayMac 'generic/platform=macOS'
+      - name: Tests
+        run: tools/ci-build.sh PRXRelayMobile 'platform=iOS Simulator,name=iPhone 17 Pro Max' test
+      - name: Sideload .ipa
+        run: ./make-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: PRX-RelayTV-ipa, path: build/*.ipa }
+      - name: Pictures
+        continue-on-error: true
+        run: for d in iphone ipad tv; do tools/screenshots.sh $d; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: App-Store-screenshots, path: build/screenshots, if-no-files-found: warn }

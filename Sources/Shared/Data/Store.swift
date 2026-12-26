@@ -12,8 +12,14 @@ struct AppSettings: Codable, Equatable {
     /** Hours added to every guide time (for guides with a wrong time zone). */
     var guideShiftHours = 0.0
     var sortAtoZ = true
-    /** "default" or one of the built-in picture names. */
-    var splash = "default"
+    /** One of the built-in start-up pictures. */
+    var splash = "signal"
+    var theme = "midnight"
+    var accent = "sky"
+    /** Offer several channels at once. */
+    var multiView = true
+    /** Catch-up addresses use the provider's reported time zone; off = UTC. */
+    var catchupServerTime = true
     /** Hide locked groups completely instead of asking for the PIN. */
     var hideLocked = false
     /** Open on the last section used. */
@@ -33,6 +39,10 @@ struct AppSettings: Codable, Equatable {
         guideShiftHours = (try? c.decode(Double.self, forKey: .guideShiftHours)) ?? d.guideShiftHours
         sortAtoZ = (try? c.decode(Bool.self, forKey: .sortAtoZ)) ?? d.sortAtoZ
         splash = (try? c.decode(String.self, forKey: .splash)) ?? d.splash
+        theme = (try? c.decode(String.self, forKey: .theme)) ?? d.theme
+        accent = (try? c.decode(String.self, forKey: .accent)) ?? d.accent
+        multiView = (try? c.decode(Bool.self, forKey: .multiView)) ?? d.multiView
+        catchupServerTime = (try? c.decode(Bool.self, forKey: .catchupServerTime)) ?? d.catchupServerTime
         hideLocked = (try? c.decode(Bool.self, forKey: .hideLocked)) ?? d.hideLocked
         lastTab = (try? c.decode(String.self, forKey: .lastTab)) ?? d.lastTab
     }
@@ -51,6 +61,8 @@ enum Store {
         if let data = try? JSONEncoder().encode(value) { d.set(data, forKey: key) }
     }
 
+    static func remove(_ key: String) { d.removeObject(forKey: key) }
+
     /** Big, rebuildable files (playlists, guides). tvOS may clear this folder when space runs low. */
     static var cacheDir: URL {
         let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("relay", isDirectory: true)
@@ -64,6 +76,25 @@ enum Store {
     }
 
     static func clearCache() { try? FileManager.default.removeItem(at: cacheDir) }
+}
+
+/** The parental PIN, kept in the Keychain when it is available. */
+enum PinVault {
+    static func load() -> String {
+        if let d = Secrets.load("pin") { return String(decoding: d, as: UTF8.self) }
+        return Store.load("pin", String.self) ?? ""
+    }
+
+    static func save(_ pin: String) {
+        if pin.isEmpty {
+            Secrets.remove("pin")
+            Store.remove("pin")
+        } else if Secrets.save("pin", Data(pin.utf8)) {
+            Store.remove("pin")
+        } else {
+            Store.save("pin", pin)
+        }
+    }
 }
 
 /** A to Z order for movie, show and channel lists. */

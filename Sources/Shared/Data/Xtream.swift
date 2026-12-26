@@ -24,11 +24,11 @@ struct XtreamURLs {
     func episode(_ id: String, _ ext: String) -> String { "\(base)/series/\(user)/\(pass)/\(id).\(ext)" }
     func xmltv() -> String { "\(base)/xmltv.php?username=\(user)&password=\(pass)" }
 
-    /** Catch-up. Most panels use UTC for the start time. */
-    func timeshift(_ id: String, minutes: Int, start: Date, ext: String) -> String {
+    /** Catch-up. Panels read the start time in their own time zone; [zone] is what the server reported (UTC when it reported none). */
+    func timeshift(_ id: String, minutes: Int, start: Date, ext: String, zone: String? = nil) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
+        f.timeZone = zone.flatMap { TimeZone(identifier: $0) } ?? TimeZone(identifier: "UTC")
         f.dateFormat = "yyyy-MM-dd:HH-mm"
         return "\(base)/timeshift/\(user)/\(pass)/\(minutes)/\(f.string(from: start))/\(id).\(ext)"
     }
@@ -77,18 +77,19 @@ struct XtreamClient {
         return []
     }
 
-    /** Checks the login. Returns the account's expiry, if the server reports one. */
-    func login() async throws -> Date? {
+    /** Checks the login. Returns the server's time zone, if it reports one. */
+    @discardableResult
+    func login() async throws -> String? {
         guard let o = try await json(urls.api()) as? [String: Any], let info = o["user_info"] as? [String: Any] else {
             throw RelayError.login("This does not look like an Xtream server. Check the address.")
         }
         if info.int("auth") == 0 { throw RelayError.login("Wrong username or password.") }
         if let status = info.str("status"), status.lowercased() != "active" { throw RelayError.login("The account is \(status.lowercased()).") }
-        return info.int("exp_date").flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil }
+        return (o["server_info"] as? [String: Any])?.str("timezone").flatMap { TimeZone(identifier: $0) == nil ? nil : $0 }
     }
 
     func liveCatalog(liveExtension: String) async throws -> Catalog {
-        _ = try await login()
+        let zone = try await login()
         async let cats = array(urls.api("get_live_categories"))
         async let streams = array(urls.api("get_live_streams"))
         let (c, s) = try await (cats, streams)
@@ -110,15 +111,16 @@ struct XtreamClient {
                 id: "\(sid)|\(id)", sourceId: sid, number: o.int("num") ?? i + 1,
                 name: o.str("name") ?? id, groupId: gid,
                 logo: o.str("stream_icon").flatMap { $0.hasPrefix("http") ? $0 : nil },
-                streamURL: urls.live(id, liveExtension),
+                streamURL: "live:\(liveExtension)", // the real address holds the login, so it is made when playing
                 epgId: o.str("epg_channel_id").flatMap { $0.isEmpty ? nil : $0 },
                 archiveDays: archive, catchupType: nil, catchupSource: nil, xtreamStreamId: id
             ))
         }
-        return Catalog(groups: groups, channels: channels, guideURL: urls.xmltv())
+        return Catalog(groups: groups, channels: channels, guideURL: nil, serverTimeZone: zone)
     }
 
     func categories(shows: Bool) async throws -> [VodCategory] {
+        if source.kind == .demo { return Demo.categories(shows: shows) }
         try await array(urls.api(shows ? "get_series_categories" : "get_vod_categories")).compactMap { o -> VodCategory? in
             guard let id = o.str("category_id") else { return nil }
             return VodCategory(id: id, name: o.str("category_name") ?? id)
@@ -127,6 +129,7 @@ struct XtreamClient {
 
     /** Movies or shows in one category, or all of them when [category] is nil (used by search). */
     func items(shows: Bool, category: String?) async throws -> [VodItem] {
+        if source.kind == .demo { return Demo.items(shows: shows, category: category, sourceId: source.id) }
         let action = shows ? "get_series" : "get_vod_streams"
         let address = category.map { urls.api(action, [("category_id", $0)]) } ?? urls.api(action)
         let sid = source.id
@@ -138,13 +141,14 @@ struct XtreamClient {
             let rating = o.str("rating").flatMap { $0.isEmpty || $0 == "0" ? nil : $0 }
             return VodItem(id: id, sourceId: sid, title: o.str("name") ?? id, categoryId: o.str("category_id") ?? category ?? "",
                            poster: poster, year: year, rating: rating,
-                           streamURL: shows ? "" : urls.movie(id, ext),
+                           streamURL: shows ? "" : "movie:\(ext)",
                            added: o.int(shows ? "last_modified" : "added") ?? o.int("added") ?? 0,
                            genre: o.str("genre").flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 })
         }
     }
 
     func movieDetail(_ id: String) async throws -> VodDetail {
+        if source.kind == .demo { return Demo.movieDetail(id) }
         guard let o = try await json(urls.api("get_vod_info", [("vod_id", id)])) as? [String: Any],
               let info = o["info"] as? [String: Any] else { return VodDetail() }
         return detail(info)
@@ -158,6 +162,7 @@ struct XtreamClient {
     }
 
     func showDetail(_ seriesId: String) async throws -> ShowDetail {
+        if source.kind == .demo { return Demo.showDetail(seriesId) }
         guard let o = try await json(urls.api("get_series_info", [("series_id", seriesId)])) as? [String: Any] else {
             return ShowDetail(info: VodDetail(), episodes: [])
         }

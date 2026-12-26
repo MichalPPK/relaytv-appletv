@@ -2,8 +2,7 @@
   "images": [
     {
       "idiom": "universal",
-      "scale": "1x",
-      "filename": "splash-default.jpg"
+      "filename": "demo-meadow.png"
     }
   ],
   "info": {

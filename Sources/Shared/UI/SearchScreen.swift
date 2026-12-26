@@ -12,7 +12,7 @@ import SwiftUI
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 if query.trimmingCharacters(in: .whitespaces).count < 2 {
                     Text("Type at least two letters.").foregroundStyle(Theme.sub)
                 } else {
@@ -31,7 +31,10 @@ import SwiftUI
                     }
                 }
             }
+            .rowButtons()
             .searchable(text: $query, prompt: "Channels, movies, shows")
+            .navigationTitle("Search")
+            .inlineTitle()
         }
         .task(id: query) { await run() }
         .sheet(item: $opened) { item in
@@ -48,7 +51,7 @@ import SwiftUI
                 Text(v.title).lineLimit(1)
                 Spacer()
                 if let y = v.year { Text(y).foregroundStyle(Theme.sub) }
-                if model.xtreamSources.count > 1, let s = model.source(v.sourceId) { Text(s.name).font(.caption).foregroundStyle(Theme.sub) }
+                if model.vodSources.count > 1, let s = model.source(v.sourceId) { Text(s.name).font(.caption).foregroundStyle(Theme.sub) }
             }
         }
     }
@@ -64,7 +67,7 @@ import SwiftUI
         let hidden = model.settings.hideLocked && !model.unlocked && !model.pin.isEmpty
         channels = Array(model.channels(.all).filter { !(hidden && model.lockedGroups.contains($0.groupId)) && hit($0.name) }.prefix(80))
         var m: [VodItem] = [], s: [VodItem] = []
-        for src in model.xtreamSources {
+        for src in model.vodSources {
             m += await model.movies.all(src).filter { hit($0.title) }
             s += await model.shows.all(src).filter { hit($0.title) }
             if Task.isCancelled { return }
