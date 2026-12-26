@@ -23,15 +23,6 @@ target 'PRXRelayMac' do
 end
 
 post_install do |installer|
-  # Each app keeps our signing settings on top of the ones CocoaPods adds.
-  installer.aggregate_targets.each do |agg|
-    agg.xcconfigs.each_key do |name|
-      path = agg.xcconfig_path(name)
-      line = "#include \"../../../Config/Signing.xcconfig\"\n"
-      text = File.read(path)
-      File.write(path, line + text) unless text.start_with?(line)
-    end
-  end
   installer.pods_project.targets.each do |t|
     t.build_configurations.each do |c|
       c.build_settings['TVOS_DEPLOYMENT_TARGET'] = '17.0'

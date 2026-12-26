@@ -1,27 +1,21 @@
-# Testing PRX RelayTV for Apple TV
+# Testing PRX RelayTV 2.0.0
 
-## Unit tests
-⌘U in Xcode: M3U parsing and catch-up addresses, Xtream addresses, XMLTV times, a .gz guide, guide matching and gap filling, sorting.
+Unit tests: scheme PRXRelayMobile, ⌘U (playlists, guides, catch-up times, lock, Keychain, demo, tips).
 
-## On the Apple TV
-1. First start: splash, then Welcome. Add an Xtream login (wrong password shows "Wrong username or password"), then an M3U playlist.
-2. Live TV: both playlists appear as sections in the group list; All channels lists both. Select a channel: it plays within a few seconds.
-3. Player: Up/Down change channel; Select shows the info bar (now/next), Select again opens the menu; Menu closes the player. Pull the network: it retries, then shows the error; Select retries.
-4. Guides: Settings, TV guides shows each playlist's own guide; add an extra guide (.xml.gz). Status lists programme counts. Channels without the first guide get programmes from the second.
-5. Guide tab: grid fills, Earlier/Later move three hours, the group button filters. Select a programme on now: plays. A past one on a catch-up channel: details with Replay.
-6. Catch-up: press and hold a channel with the clock icon, Catch-up, pick yesterday's programme.
-7. Movies: categories load, posters show, A to Z on/off in Appearance. Play, go back after a few minutes: Resume appears. Favourite, then Favourites list. Shows: seasons and episodes.
-8. Search: type a channel and a movie name; both sections fill.
-9. Parental lock: set PIN, lock a group: opening it asks once. Hide locked groups hides it. Remove PIN.
-10. Subtitles on by default with a preferred language: a movie with subtitle tracks shows them without toggling.
-11. Restart the app: playlists, guides, favourites and the start-up picture are kept.
+## On each device: Apple TV, iPhone, iPad, Mac
+1. First start: start-up picture, then Welcome. "Look around with the demo" shows six channels, a guide, two films and a series. **Play every demo item once**: App Review will.
+2. Add an Xtream login (a wrong password says so), then an M3U playlist. Both show in Live TV. Restart: they are still there.
+3. Two guides: Settings, TV guides lists programme counts; channels missing from the first get the second.
+4. Player: change channel, pause, subtitles, audio track. Leave the app during live TV and come back: it starts again.
+5. Film: watch two minutes, leave the app from the player, force-quit it, reopen: Resume is offered.
+6. Catch-up starts at the right programme. If hours out, the time zone switch in Playback fixes it.
+7. Lock a group. From an open channel, change channel through the list: the locked ones are skipped. Put the app away and return: the PIN is asked again. With "Hide locked groups", they are also gone from Favourites and Recently watched.
+8. Multi-view: two, three, four pictures; sound follows the chosen one; Full screen, Change, Remove. Switch it off in Playback: its buttons disappear.
+9. Themes and accents change at once and survive a restart.
+10. Tip jar (run from Xcode): three tips with prices; buying shows a thank-you. Again in TestFlight, where it is free.
+11. About: privacy, licences and LGPL pages open and scroll (on Apple TV with the remote).
 
-## iPad (1.1.0)
-1. `./make-ipa.sh` finishes with "Made build/PRX-RelayTV-iPad-1.1.0.ipa"; Sideloadly installs it; the icon and launch colour show.
-2. Landscape: sidebar, groups beside channels. Portrait and Split View: Groups button instead. Rotating keeps the section.
-3. Live TV: tap plays; swipe left gives Favourite and (catch-up channels) Catch-up; filter box narrows the list.
-4. Player: tap toggles controls; they hide after 4 s while playing. Double-tap right side +30 s on a movie. Swipe up on live TV changes channel. Subtitle menu lists tracks and Off; audio menu lists tracks. Time bar scrubs.
-5. Keyboard (Magic Keyboard or Bluetooth): ⌘1–⌘6 switch sections; in the player Space, ← →, ↑ ↓, S, A, F, I, Esc all work.
-6. Guide: grid fits the width, ⌘← ⌘→ and sideways swipes page, tapping a past catch-up programme offers Replay.
-7. Movies: grid, details sheet with Resume after watching a few minutes; Continue watching lists it.
-8. Silent switch on: sound still plays. Screen does not lock during playback.
+## Also
+- iPhone: portrait and landscape, small and large sizes. iPad: Split View and keyboard shortcuts.
+- Mac: menus, full screen, closing the window quits, the screen stays on during playback.
+- Apple TV: the screen saver does not start during playback.
