@@ -121,7 +121,7 @@ struct XtreamClient {
 
     func categories(shows: Bool) async throws -> [VodCategory] {
         if source.kind == .demo { return Demo.categories(shows: shows) }
-        try await array(urls.api(shows ? "get_series_categories" : "get_vod_categories")).compactMap { o -> VodCategory? in
+        return try await array(urls.api(shows ? "get_series_categories" : "get_vod_categories")).compactMap { o -> VodCategory? in
             guard let id = o.str("category_id") else { return nil }
             return VodCategory(id: id, name: o.str("category_name") ?? id)
         }
