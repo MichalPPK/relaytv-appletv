@@ -14,7 +14,7 @@ The regular PRX RelayTV as native Apple apps: SwiftUI, with VLCKit as the player
 Needs a Mac with Xcode 26 or newer and Homebrew.
 1. Put your team ID in `Config/Signing.xcconfig` (or pick the team in Xcode).
 2. `./setup.sh`, which opens **PRXRelayTV.xcworkspace**. Always open the workspace, not the .xcodeproj.
-3. Choose a scheme and a device, press Run. Tests: scheme PRXRelayMobile, ⌘U.
+3. Choose a scheme and a device, press Run. Tests: scheme PRXRelayMobile, ⌘U (use an iOS 26.2 simulator: Apple's test store is broken on 26.5).
 
 | Script | What it does |
 |---|---|
