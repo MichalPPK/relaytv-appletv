@@ -26,7 +26,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: tools/ci-build.sh PRXRelayMac 'generic/platform=macOS'
       - name: Tests
-        run: tools/ci-build.sh PRXRelayMobile 'platform=iOS Simulator,name=iPhone 17 Pro Max' test
+        run: tools/ci-build.sh PRXRelayMobile 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.2' test
       - name: Sideload .ipa
         if: ${{ !cancelled() }}
         run: ./make-ipa.sh
