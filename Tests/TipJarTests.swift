@@ -10,7 +10,11 @@ import XCTest
         session.disableDialogs = true
         session.clearTransactions()
         let jar = TipJar()
-        await jar.load()
+        // The test store can take a moment to pick up the configuration.
+        for _ in 0..<5 where jar.phase != .ready {
+            await jar.load()
+            if jar.phase != .ready { try await Task.sleep(nanoseconds: 2_000_000_000) }
+        }
         XCTAssertEqual(jar.phase, .ready)
         XCTAssertEqual(jar.products.map(\.id), TipJar.productIds)
         XCTAssertTrue(jar.products.allSatisfy { $0.type == .consumable })

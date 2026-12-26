@@ -28,12 +28,14 @@ jobs:
       - name: Tests
         run: tools/ci-build.sh PRXRelayMobile 'platform=iOS Simulator,name=iPhone 17 Pro Max' test
       - name: Sideload .ipa
+        if: ${{ !cancelled() }}
         run: ./make-ipa.sh
       - uses: actions/upload-artifact@v5
         with: { name: PRX-RelayTV-ipa, path: build/*.ipa }
       - name: Pictures
+        if: ${{ !cancelled() }}
         continue-on-error: true
-        run: for d in iphone ipad tv; do tools/screenshots.sh $d; done
+        run: for d in iphone ipad tv; do tools/screenshots.sh $d || echo "::warning::$d pictures failed"; done; for d in build/screenshots/*; do echo "::notice::$(basename $d): $(ls $d | wc -l) pictures"; done
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
         with: { name: App-Store-screenshots, path: build/screenshots, if-no-files-found: warn }
